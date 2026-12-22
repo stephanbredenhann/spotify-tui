@@ -30,12 +30,13 @@ Item {
   onUrlChanged: load()
   onRampChanged: canvas.requestPaint()
   onThemedChanged: canvas.requestPaint()
-  onCellsChanged: { pixels = []; canvas.requestPaint() }
+  onCellsChanged: load()
   Component.onCompleted: load()
 
   property string loaded: ""
   function load() {
-    if (loaded !== "" && loaded !== url) canvas.unloadImage(loaded)
+    if (loaded === url && url !== "") return   // already on its way
+    if (loaded !== "") canvas.unloadImage(loaded)
     loaded = url
     pixels = []
     painted = false
@@ -53,7 +54,7 @@ Item {
       if (cover.url !== "" && isImageError(cover.url)) cover.failed = true
       requestPaint()
     }
-    onAvailableChanged: if (available) cover.load()
+    onAvailableChanged: if (available) requestPaint()
     onPaint: {
       var ctx = getContext("2d"), n = cover.cells, p = cover.pixel
       if (cover.pixels.length !== n * n) {
@@ -62,6 +63,8 @@ Item {
         ctx.drawImage(cover.url, 0, 0, width, height)
         var img = ctx.getImageData(0, 0, width, height)
         cover.pixels = Tui.average(img.data, img.width, img.height, n)
+        unloadImage(cover.url)   // the pixels are all we need from here on
+        cover.loaded = ""
       }
       ctx.clearRect(0, 0, width, height)
       var steps = cover.themed ? Tui.dither(cover.pixels, n, cover.ramp.length) : null

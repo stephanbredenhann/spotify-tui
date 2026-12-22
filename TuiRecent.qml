@@ -31,6 +31,7 @@ Item {
     anchors.fill: parent
     clip: true
     model: recent.items
+    cacheBuffer: 0
     boundsBehavior: Flickable.StopAtBounds
 
     // Rows scrolling under a still pointer must not steal the cursor.

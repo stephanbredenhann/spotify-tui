@@ -7,31 +7,35 @@ This reads that database read-only to answer for one track:
 
     liked.py spotify:track:<id>   -> prints "1", "0", or "unknown"
 
-Only the collection keys are decompressed, so it takes ~100 ms even with a
-large cache. No network access, no Spotify credentials.
+Only each table's index and the one block that can hold the track are read, so
+it takes a few milliseconds on top of starting Python, however big the cache.
+It runs often: keep imports light (no re or glob, ctypes only when needed). No network access, no Spotify credentials.
 """
 
-import ctypes
-import glob
 import os
-import re
 import struct
 import sys
 
-# libsnappy is usually present on Arch/Omarchy (libsnappy.so.1). Fall back to
-# a small pure-Python decompressor when it is not.
-try:
-    _snappy = ctypes.CDLL("libsnappy.so.1")
-    _snappy.snappy_uncompress.argtypes = [
-        ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p, ctypes.POINTER(ctypes.c_size_t),
-    ]
-    _snappy.snappy_uncompress.restype = ctypes.c_int
-    _snappy.snappy_uncompressed_length.argtypes = [
-        ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t),
-    ]
-    _snappy.snappy_uncompressed_length.restype = ctypes.c_int
-except Exception:
-    _snappy = None
+_snappy = None
+
+
+def load_snappy():
+    """libsnappy is usually present on Arch/Omarchy (libsnappy.so.1). False
+    when it isn't, and a small pure-Python decompressor takes over."""
+    global _snappy
+    if _snappy is None:
+        try:
+            import ctypes
+            lib = ctypes.CDLL("libsnappy.so.1")
+            size_p = ctypes.POINTER(ctypes.c_size_t)
+            lib.snappy_uncompress.argtypes = [
+                ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p, size_p]
+            lib.snappy_uncompressed_length.argtypes = [
+                ctypes.c_char_p, ctypes.c_size_t, size_p]
+            _snappy = (ctypes, lib)
+        except Exception:
+            _snappy = False
+    return _snappy
 
 
 def varint(buf, pos):
@@ -88,82 +92,82 @@ def snappy_py(buf):
 
 
 def uncompress_block(raw):
-    if _snappy is not None:
+    # Small blocks aren't worth loading ctypes for.
+    if len(raw) > 512 and load_snappy():
+        ctypes, lib = _snappy
         n = ctypes.c_size_t(0)
-        if _snappy.snappy_uncompressed_length(raw, len(raw), ctypes.byref(n)) == 0:
+        if lib.snappy_uncompressed_length(raw, len(raw), ctypes.byref(n)) == 0:
             out = ctypes.create_string_buffer(n.value)
-            if _snappy.snappy_uncompress(raw, len(raw), out, ctypes.byref(n)) == 0:
+            if lib.snappy_uncompress(raw, len(raw), out, ctypes.byref(n)) == 0:
                 return out.raw[:n.value]
     return snappy_py(raw)
 
 
-def read_block(data, off, size):
-    raw = data[off:off + size]
-    typ = data[off + size]
-    if typ == 0:
-        return raw
-    if typ == 1:
-        return uncompress_block(raw)
+def read_block(f, off, size):
+    f.seek(off)
+    raw = f.read(size + 1)
+    if len(raw) != size + 1:
+        raise ValueError("truncated block")
+    if raw[size] == 0:
+        return raw[:size]
+    if raw[size] == 1:
+        return uncompress_block(raw[:size])
     raise ValueError("unsupported block compression")
 
 
 def parse_block(block):
+    """Yield (key, value) in key order."""
     n = len(block)
-    nrestarts = struct.unpack_from("<I", block, n - 4)[0]
-    limit = n - 4 - 4 * nrestarts
+    limit = n - 4 - 4 * struct.unpack_from("<I", block, n - 4)[0]
     pos = 0
-    last = b""
-    out = []
+    key = b""
     while pos < limit:
         shared, pos = varint(block, pos)
         non, pos = varint(block, pos)
         vlen, pos = varint(block, pos)
-        key = last[:shared] + block[pos:pos + non]
+        key = key[:shared] + block[pos:pos + non]
         pos += non
-        val = block[pos:pos + vlen]
+        yield key, block[pos:pos + vlen]
         pos += vlen
-        last = key
-        out.append((key, val))
-    return out
 
 
 def read_table_key(path, user_key):
     """Return [(seq, value_or_None)] for user_key from one .ldb table."""
-    data = open(path, "rb").read()
-    if len(data) < 48:
-        raise ValueError("truncated table")
-    footer = data[-48:]
-    pos = 0
-    _moff, pos = varint(footer, pos)
-    _msize, pos = varint(footer, pos)
-    ioff, pos = varint(footer, pos)
-    isize, pos = varint(footer, pos)
-    index = parse_block(read_block(data, ioff, isize))
     out = []
-    prev = b""
-    for ik, handle in index:
-        # Index keys are internal keys (user key + 8-byte trailer); strip the
-        # trailer to find the one data block whose key range can hold user_key.
-        sep_user = ik[:-8] if len(ik) >= 8 else ik
-        if prev <= user_key <= sep_user:
-            p = 0
-            boff, p = varint(handle, p)
+    with open(path, "rb") as f:
+        size = f.seek(0, 2)
+        if size < 48:
+            raise ValueError("truncated table")
+        f.seek(size - 48)
+        footer = f.read(48)
+        pos = 0
+        for _ in range(2):   # metaindex offset and size
+            _skip, pos = varint(footer, pos)
+        ioff, pos = varint(footer, pos)
+        isize, pos = varint(footer, pos)
+        if ioff + isize > size:
+            raise ValueError("bad index")
+        for ik, handle in parse_block(read_block(f, ioff, isize)):
+            # Index keys are internal keys (user key + 8-byte trailer), each at
+            # or past the last key of its data block.
+            last = ik[:-8] if len(ik) >= 8 else ik
+            if last < user_key:
+                continue
+            boff, p = varint(handle, 0)
             bsize, p = varint(handle, p)
-            for entry_key, val in parse_block(read_block(data, boff, bsize)):
-                if len(entry_key) < 8:
-                    continue
-                if entry_key[:-8] == user_key:
-                    meta = struct.unpack_from("<Q", entry_key, len(entry_key) - 8)[0]
-                    seq = meta >> 8
-                    typ = meta & 0xff
-                    out.append((seq, val if typ == 1 else None))
-        prev = sep_user
+            for key, val in parse_block(read_block(f, boff, bsize)):
+                if key[:-8] == user_key and len(key) >= 8:
+                    meta = struct.unpack_from("<Q", key, len(key) - 8)[0]
+                    out.append((meta >> 8, val if meta & 0xff == 1 else None))
+            if last > user_key:
+                break
     return out
 
 
 def read_log_key(path, user_key):
     """Return [(seq, value_or_None)] for user_key from one .log file."""
-    data = open(path, "rb").read()
+    with open(path, "rb") as f:
+        data = f.read()
     blk = 32768
     off = 0
     records = []
@@ -196,7 +200,7 @@ def read_log_key(path, user_key):
             buf = bytearray()
     out = []
     for b in batches:
-        if len(b) < 12:
+        if len(b) < 12 or user_key not in b:
             continue
         seq = struct.unpack_from("<Q", b, 0)[0]
         count = struct.unpack_from("<I", b, 8)[0]
@@ -220,6 +224,14 @@ def read_log_key(path, user_key):
     return out
 
 
+def snap_dirs():
+    base = os.path.join(os.path.expanduser("~"), "snap", "spotify")
+    try:
+        return [os.path.join(base, d) for d in sorted(os.listdir(base))]
+    except OSError:
+        return []
+
+
 def cache_roots():
     home = os.path.expanduser("~")
     roots = []
@@ -230,17 +242,8 @@ def cache_roots():
     # Flatpak and Snap builds keep their cache elsewhere.
     roots.append(os.path.join(home, ".var", "app", "com.spotify.Client",
                               "cache", "spotify"))
-    roots.extend(sorted(glob.glob(os.path.join(
-        home, "snap", "spotify", "*", ".cache", "spotify"))))
-    roots.extend(sorted(glob.glob(os.path.join(
-        home, "snap", "spotify", "common", ".cache", "spotify"))))
-    seen = set()
-    out = []
-    for r in roots:
-        if r not in seen and os.path.isdir(r):
-            seen.add(r)
-            out.append(r)
-    return out
+    roots.extend(os.path.join(d, ".cache", "spotify") for d in snap_dirs())
+    return [r for r in dict.fromkeys(roots) if os.path.isdir(r)]
 
 
 def prefs_paths():
@@ -252,33 +255,47 @@ def prefs_paths():
     paths.append(os.path.join(home, ".config", "spotify", "prefs"))
     paths.append(os.path.join(home, ".var", "app", "com.spotify.Client",
                               "config", "spotify", "prefs"))
-    paths.extend(sorted(glob.glob(os.path.join(
-        home, "snap", "spotify", "*", ".config", "spotify", "prefs"))))
+    paths.extend(os.path.join(d, ".config", "spotify", "prefs") for d in snap_dirs())
     return paths
+
+
+def login_name(prefs):
+    """The signed-in user from Spotify's prefs file, or None."""
+    mark = 'autologin.username="'
+    try:
+        with open(prefs, "r", errors="ignore") as f:
+            for row in f:
+                at = row.find(mark)
+                if at >= 0:
+                    name = row[at + len(mark):].split('"')[0]
+                    return name if name.isascii() and name.isalnum() else None
+    except OSError:
+        pass
+    return None
+
+
+def newest(path):
+    return max([e.stat().st_mtime for e in os.scandir(path)] or [0])
 
 
 def find_db_dir():
     roots = cache_roots()
     for prefs in prefs_paths():
-        try:
-            m = re.search(r'autologin\.username="([A-Za-z0-9]+)"',
-                          open(prefs, "r", errors="ignore").read())
-        except OSError:
-            continue
-        if not m:
-            continue
-        for root in roots:
-            p = os.path.join(root, "Users", m.group(1) + "-user", "primary.ldb")
+        name = login_name(prefs)
+        for root in roots if name else []:
+            p = os.path.join(root, "Users", name + "-user", "primary.ldb")
             if os.path.isdir(p):
                 return p
     dirs = []
     for root in roots:
-        dirs.extend(d for d in glob.glob(os.path.join(
-            root, "Users", "*-user", "primary.ldb")) if os.path.isdir(d))
-    if not dirs:
-        return None
-    return max(dirs, key=lambda d: max(
-        [os.path.getmtime(os.path.join(d, f)) for f in os.listdir(d)] or [0]))
+        users = os.path.join(root, "Users")
+        for d in os.listdir(users) if os.path.isdir(users) else []:
+            p = os.path.join(users, d, "primary.ldb")
+            if d.endswith("-user") and os.path.isdir(p):
+                dirs.append(p)
+    if len(dirs) < 2:
+        return dirs[0] if dirs else None
+    return max(dirs, key=newest)
 
 
 def scan_db(db, keys):
@@ -287,8 +304,7 @@ def scan_db(db, keys):
     A file that can't be read may hold the newest entry, so any failure makes
     the answer unknown rather than "not liked".
     """
-    paths = sorted(glob.glob(os.path.join(db, "*.ldb"))
-                   + glob.glob(os.path.join(db, "*.log")))
+    paths = [os.path.join(db, n) for n in os.listdir(db) if n.endswith((".ldb", ".log"))]
     if not paths:
         return None
     best_seq = -1
@@ -310,17 +326,20 @@ def scan_db(db, keys):
 
 
 def is_liked(track_arg):
-    m = re.match(r"^(?:spotify:(?:track|episode):)?([A-Za-z0-9]{22})$",
-                 str(track_arg or "").strip())
-    if not m:
+    parts = str(track_arg or "").strip().split(":")
+    if len(parts) == 3 and parts[0] == "spotify" and parts[1] in ("track", "episode"):
+        kinds = [parts[1]]
+    elif len(parts) == 1:
+        kinds = ["track", "episode"]
+    else:
+        return None
+    tid = parts[-1]
+    if len(tid) != 22 or not (tid.isascii() and tid.isalnum()):
         return None
     db = find_db_dir()
     if not db:
         return None
-    keys = [
-        b"!col#col#$spotify:track:" + m.group(1).encode() + b"#",
-        b"!col#col#$spotify:episode:" + m.group(1).encode() + b"#",
-    ]
+    keys = [("!col#col#$spotify:%s:%s#" % (kind, tid)).encode() for kind in kinds]
     # Spotify may compact the database mid-scan, deleting files we just listed.
     # Their entries live on in new files, so list again.
     for _ in range(3):

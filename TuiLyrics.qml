@@ -37,6 +37,7 @@ Item {
     anchors.fill: parent
     clip: true
     model: lyr.lines
+    cacheBuffer: lyr.tui.ch * 2
     boundsBehavior: Flickable.StopAtBounds
     interactive: !lyr.synced
     currentIndex: lyr.synced ? Math.max(0, lyr.index) : -1

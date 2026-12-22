@@ -56,7 +56,11 @@ BarWidget {
   onBarChanged: resolveService()
   onSvcChanged: pushConfig()
   Component.onCompleted: resolveService()
-  Component.onDestruction: if (viewing && svc) svc.cardOpened(false)
+  Component.onDestruction: {
+    if (!svc) return
+    if (viewing) svc.cardOpened(false)
+    if (wantsLevels) svc.levelsWanted(false)
+  }
 
   // ---------------------------------------------------------------- player
 
@@ -238,7 +242,7 @@ BarWidget {
     }
   }
 
-  function toast(text) { view.toast(text) }
+  function toast(text) { if (popupOpen && panel.loadedContent) panel.loadedContent.toast(text) }
 
   // The heart follows the song's real Liked Songs state when Service can read
   // it (official Spotify desktop app). Otherwise fall back to the brief fill
@@ -272,7 +276,7 @@ BarWidget {
   onPopupOpenChanged: {
     if (popupOpen) {
       hoverOpen = false
-      view.reset()
+      if (panel.loadedContent) panel.loadedContent.reset()
       if (svc) svc.refreshLiked()
     }
   }
@@ -283,6 +287,9 @@ BarWidget {
   // Someone can see a moving playhead: the service updates it quickly.
   readonly property bool viewing: popupOpen || hoverOpen
   onViewingChanged: if (svc) svc.cardOpened(viewing)
+  // Only the card shows the spectrum, so only it needs the audio analyzed.
+  readonly property bool wantsLevels: popupOpen && visualizer
+  onWantsLevelsChanged: if (svc) svc.levelsWanted(wantsLevels)
 
   Timer {
     id: hoverTimer
@@ -392,13 +399,12 @@ BarWidget {
         text: root.playing ? "▶" : "■"
         color: root.playing ? theme.accent : root.barFg
       }
-      PulseMarquee {
+      TuiMarquee {
+        id: scroller
+        tui: theme
         width: Math.min(implicitWidth, root.maxWidth)
-        height: theme.ch
         text: pill.label
         color: root.barFg
-        font.family: theme.font
-        font.pixelSize: theme.size
         font.italic: root.showingLyric
         active: root.marquee && root.playing && !root.popupOpen
       }
@@ -440,6 +446,7 @@ BarWidget {
         else if (root.scrollAction === "track") { if (up) root.previous(); else root.next() }
       }
       onEntered: {
+        scroller.restart()   // hovering reads a long title again
         if (root.running) hoverTimer.restart()
         else if (root.bar) root.bar.showTooltip(root, tr.t("bar.open"))
       }
@@ -464,13 +471,12 @@ BarWidget {
     owner: root
     bar: root.bar
     open: root.popupOpen
-    focusTarget: view
+    focusTarget: panel.loadedContent
     contentWidth: panel.fittedContentWidth(Math.ceil(theme.cw * 60) + panel.padding * 2)
-    contentHeight: panel.fittedContentHeight(view.implicitHeight)
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
 
-    TuiCard {
-      id: view
-      anchors.fill: parent
+    // Built the first time the card opens.
+    content: TuiCard {
       focus: true
       ctl: root
       tui: theme
@@ -489,11 +495,20 @@ BarWidget {
     triggerMode: "hover"
     open: root.hoverOpen && root.running
     contentWidth: preview.fittedContentWidth(Math.ceil(theme.cw * 40) + preview.padding * 2)
-    contentHeight: preview.fittedContentHeight(previewColumn.implicitHeight)
+    contentHeight: preview.fittedContentHeight(theme.ch * 3)
 
+    // Built on the first hover.
+    Loader {
+      width: parent.width
+      active: root.hoverOpen || item !== null
+      sourceComponent: previewContent
+    }
+  }
+
+  Component {
+    id: previewContent
     Column {
       id: previewColumn
-      width: parent.width
 
       TuiText { tui: theme; width: parent.width; elide: Text.ElideRight; text: root.title; font.bold: true }
       TuiText {

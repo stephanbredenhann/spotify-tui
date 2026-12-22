@@ -47,12 +47,16 @@ Set with `omarchy bar set stephan.spotify-tui <key> <value>`.
 | Key | Default | |
 | --- | --- | --- |
 | `coverColors` | `theme` | `album` keeps the cover's own colors, pixelated |
-| `maxWidth` `showArtist` `marquee` | `260` `true` `true` | The bar's text |
+| `maxWidth` `showArtist` `marquee` | `260` `true` `true` | The bar's text. Long titles scroll twice per song, and again when you hover |
 | `pillProgress` | `true` | Progress line in the bar |
 | `barLyrics` | `false` | Show the line being sung in the bar |
 | `scrollAction` | `volume` | `volume`, `track` or `none` |
 | `showWhenClosed` | `false` | Keep the widget when Spotify is closed |
 | `karaoke` `visualizer` `history` `sleepFade` | `true` | Turn each off |
+
+## Resource use
+
+It's built to idle. Titles scroll a character at a time instead of redrawing on every screen refresh, the card and the hover preview are only built once you open them, `cava` only runs while the card is open, and the bar's progress line updates every few seconds.
 
 ## Privacy
 

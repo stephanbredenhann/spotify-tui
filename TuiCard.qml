@@ -100,13 +100,10 @@ FocusScope {
 
             Column {
               width: parent.width
-              PulseMarquee {
+              TuiMarquee {
+                tui: card.tui
                 width: parent.width
-                height: card.tui.ch
                 text: card.ctl.title || card.strings.t("state.nothing")
-                color: card.tui.fg
-                font.family: card.tui.font
-                font.pixelSize: card.tui.size
                 font.bold: true
                 active: card.live
               }

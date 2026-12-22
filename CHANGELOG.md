@@ -7,6 +7,7 @@ Forked from Spotify Pulse 1.1.1.
 - **New look:** a terminal-style card, bar label, hover preview and share image.
 - **Theme:** all colors come from the Omarchy theme; album colors are gone, except for the cover with `coverColors album`.
 - **Keys:** `j` `k` `enter` for recently played, `m` to mute, `q` to close.
+- **Performance:** titles scroll by character instead of at 60 fps, the liked check reads only the blocks it needs, timers are slower, and the card, hover preview and `cava` only load or run when used.
 - Includes the Liked Songs fixes listed under Unreleased.
 
 # Spotify Pulse history

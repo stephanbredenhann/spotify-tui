@@ -133,7 +133,7 @@ Item {
     likeRefreshPending = false
     likeCheckProc.uri = trackUri
     likeCheckProc.out = ""
-    likeCheckProc.command = ["python3", likedHelper, trackUri]
+    likeCheckProc.command = ["python3", "-I", "-S", likedHelper, trackUri]
     likeCheckProc.running = true
   }
 
@@ -287,7 +287,7 @@ Item {
 
   // Keep up with likes made in the Spotify app while the card is open.
   Timer {
-    interval: 4000
+    interval: 10000
     repeat: true
     running: svc.openCards > 0 && svc.running && !svc.likeBusy
     onTriggered: svc.refreshLiked()
@@ -335,8 +335,10 @@ Item {
   }
 
   readonly property bool barLyricsLive: barLyrics && lyricsSynced && lyricLines.length > 0
-  readonly property int tickInterval: openCards > 0 || barLyricsLive ? 250
-    : (pillProgress || sleepEndOfTrack ? 1000 : 0)
+  // The bar's line has 8 steps, so a few updates per step are plenty.
+  readonly property int tickInterval: (openCards > 0 && lyricsOn && lyricsSynced && lyricLines.length > 0) || barLyricsLive ? 250
+    : openCards > 0 ? 500
+    : pillProgress ? Model.clamp(duration * 1000 / 32, 1000, 10000) : 0
 
   Timer {
     interval: Math.max(250, svc.tickInterval)
@@ -693,7 +695,10 @@ Item {
   property bool cavaBroken: false
   property var levels: []
   readonly property int cavaRange: 1000
-  readonly property bool vizLive: visualizer && cavaFound && !cavaBroken && playing
+  // Cards showing the spectrum. cava only runs for them.
+  property int levelViews: 0
+  function levelsWanted(on) { levelViews = Math.max(0, levelViews + (on ? 1 : -1)) }
+  readonly property bool vizLive: visualizer && cavaFound && !cavaBroken && playing && levelViews > 0
 
   Process {
     id: cavaProbe
@@ -705,7 +710,7 @@ Item {
     id: cava
     command: ["sh", "-c",
       'mkdir -p "$1" && cat > "$1/cava.conf" <<EOF\n'
-      + '[general]\nframerate = 30\nbars = 24\nautosens = 1\n'
+      + '[general]\nframerate = 20\nbars = 24\nautosens = 1\n'
       + '[output]\nmethod = raw\nraw_target = /dev/stdout\ndata_format = ascii\n'
       + 'ascii_max_range = ' + svc.cavaRange + '\nbar_delimiter = 59\nframe_delimiter = 10\nchannels = mono\n'
       + '[smoothing]\nnoise_reduction = 70\n'
@@ -821,7 +826,8 @@ Item {
 
   // Countdown label, only while someone can see it.
   Timer {
-    interval: 1000
+    interval: 5000
+    triggeredOnStart: true
     repeat: true
     // Also keeps today's listening time live in an open card.
     running: svc.openCards > 0 && (svc.sleepDeadline > 0 || svc.playing)

@@ -22,10 +22,10 @@ Item {
   implicitHeight: rows * tui.ch
 
   Timer {
-    interval: 110
+    interval: 160
     repeat: true
     running: spec.live && spec.faking && !Style.reduceMotion
-    onTriggered: spec.phase += 0.11
+    onTriggered: spec.phase += 0.16
   }
 
   Repeater {
