@@ -1,5 +1,16 @@
 # Changelog
 
+## Spotify TUI 1.0.0
+
+Forked from Spotify Pulse 1.1.1.
+
+- **New look:** a terminal-style card, bar label, hover preview and share image.
+- **Theme:** all colors come from the Omarchy theme; album colors are gone, except for the cover with `coverColors album`.
+- **Keys:** `j` `k` `enter` for recently played, `m` to mute, `q` to close.
+- Includes the Liked Songs fixes listed under Unreleased.
+
+# Spotify Pulse history
+
 ## Unreleased
 
 - **Fixed:** the like heart now shows the song's real Liked Songs state instead of only flashing briefly.

@@ -1,4 +1,4 @@
-// Spotify Pulse service: the one shared brain behind every bar instance.
+// Spotify TUI service (from Spotify Pulse, kept close to upstream): the one shared brain behind every bar instance.
 //
 // The shell creates a single service, while a bar widget exists per monitor.
 // Everything with a side effect lives here so it happens once, not once per
@@ -39,7 +39,7 @@ Item {
     sleepFade = c.sleepFade !== false
   }
 
-  readonly property string cacheDir: Quickshell.env("HOME") + "/.cache/spotify-pulse"
+  readonly property string cacheDir: Quickshell.env("HOME") + "/.cache/spotify-tui"
   readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/spotify-pulse"
 
   // ---------------------------------------------------------------- player
@@ -358,7 +358,7 @@ Item {
   property string artFile: ""
 
   function fetchArt() {
-    if (!albumColors || artUrl === "") { artFile = ""; return }
+    if (artUrl === "") { artFile = ""; return }
     if (artUrl.indexOf("file://") === 0) { artFile = artUrl.substring(7); return }
     var name = artUrl.split("/").pop().replace(/[^A-Za-z0-9_-]/g, "")
     if (name === "") return
@@ -384,14 +384,13 @@ Item {
 
   ColorQuantizer {
     id: quantizer
-    source: svc.artFile !== "" ? "file://" + svc.artFile : ""
+    source: svc.albumColors && svc.artFile !== "" ? "file://" + svc.artFile : ""
     depth: 3
     rescaleSize: 64
     onColorsChanged: svc.sampleColors()
   }
 
   onArtUrlChanged: fetchArt()
-  onAlbumColorsChanged: fetchArt()
   onDarkThemeChanged: sampleColors()
 
   // ---------------------------------------------------------------- lyrics
@@ -706,7 +705,7 @@ Item {
     id: cava
     command: ["sh", "-c",
       'mkdir -p "$1" && cat > "$1/cava.conf" <<EOF\n'
-      + '[general]\nframerate = 30\nbars = 12\nautosens = 1\n'
+      + '[general]\nframerate = 30\nbars = 24\nautosens = 1\n'
       + '[output]\nmethod = raw\nraw_target = /dev/stdout\ndata_format = ascii\n'
       + 'ascii_max_range = ' + svc.cavaRange + '\nbar_delimiter = 59\nframe_delimiter = 10\nchannels = mono\n'
       + '[smoothing]\nnoise_reduction = 70\n'
