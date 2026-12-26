@@ -97,6 +97,7 @@ BarWidget {
   readonly property bool showWhenClosed: flag("showWhenClosed", false)
   // "theme": the cover dithered in the theme's palette. "album": its own colors.
   readonly property bool coverThemed: choice("coverColors", "theme", ["theme", "album"]) === "theme"
+  readonly property bool remoteCovers: flag("remoteCovers", false)
   readonly property string scrollAction: choice("scrollAction", "volume", ["volume", "track", "none"])
   readonly property bool barLyrics: flag("barLyrics", false)
   readonly property bool visualizer: flag("visualizer", true)
@@ -107,7 +108,8 @@ BarWidget {
 
   readonly property var serviceConfig: ({
     albumColors: false, visualizer: visualizer, history: historyOn,
-    barLyrics: barLyrics, pillProgress: pillProgress, sleepFade: sleepFade
+    barLyrics: barLyrics, pillProgress: pillProgress, sleepFade: sleepFade,
+    remoteCovers: remoteCovers
   })
   onServiceConfigChanged: pushConfig()
   function pushConfig() { if (svc) svc.configure(serviceConfig) }

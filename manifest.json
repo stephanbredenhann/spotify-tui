@@ -29,6 +29,7 @@
       "pillProgress": true,
       "barLyrics": false,
       "showWhenClosed": false,
+      "remoteCovers": false,
       "coverColors": "theme",
       "karaoke": true,
       "visualizer": true,
@@ -88,6 +89,13 @@
         "type": "boolean",
         "label": "Show when Spotify is closed",
         "defaultValue": false
+      },
+      {
+        "key": "remoteCovers",
+        "type": "boolean",
+        "label": "Download album covers",
+        "defaultValue": false,
+        "description": "Get covers from Spotify's image servers (scdn.co, spotifycdn.com)."
       },
       {
         "key": "coverColors",

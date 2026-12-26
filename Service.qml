@@ -27,6 +27,7 @@ Item {
   property bool visualizer: true
   property bool historyEnabled: true
   property bool barLyrics: false
+  property bool remoteCovers: false
   property bool pillProgress: true
   property bool sleepFade: true
 
@@ -35,6 +36,7 @@ Item {
     visualizer = c.visualizer !== false
     historyEnabled = c.history !== false
     barLyrics = c.barLyrics === true
+    remoteCovers = c.remoteCovers === true
     pillProgress = c.pillProgress !== false
     sleepFade = c.sleepFade !== false
   }
@@ -347,9 +349,41 @@ Item {
     onTriggered: svc.player.positionChanged()
   }
 
+  // ---------------------------------------------------------------- downloads
+  // Everything from the network goes through fetch.py, which limits the hosts
+  // and the size before any of it reaches the shell.
+
+  readonly property string fetchHelper:
+    decodeURIComponent(String(Qt.resolvedUrl("fetch.py")).replace(/^file:\/\//, ""))
+
+  // Calls done(output), "" on failure, unless it's canceled first.
+  function fetch(args, done) {
+    return fetcher.createObject(svc, { command: ["python3", "-I", "-S", fetchHelper].concat(args), done: done, running: true })
+  }
+  function cancelFetch(proc) {
+    if (!proc) return
+    proc.done = null
+    proc.running = false
+  }
+
+  Component {
+    id: fetcher
+    Process {
+      id: proc
+      property var done: null
+      property string out: ""
+      stdout: StdioCollector { onStreamFinished: proc.out = String(text || "") }
+      onExited: function(code) {
+        if (done) done(code === 0 ? out : "")
+        destroy()
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- colors
-  // ColorQuantizer only reads local files, and Spotify serves covers over
-  // https, so fetch each cover once into a small cache (pruned after a week).
+  // ColorQuantizer and Canvas read local files, so fetch.py checks each cover
+  // and keeps a copy in a small cache (pruned after a week). Downloading one
+  // is opt-in.
 
   readonly property bool darkTheme: Commons.Color.background.hslLightness < 0.5
   property color albumA: Commons.Color.accent
@@ -359,23 +393,16 @@ Item {
   readonly property color accent2: albumColors && albumOk ? albumB : Commons.Color.accent
   property string artFile: ""
 
-  function fetchArt() {
-    if (artUrl === "") { artFile = ""; return }
-    if (artUrl.indexOf("file://") === 0) { artFile = artUrl.substring(7); return }
-    var name = artUrl.split("/").pop().replace(/[^A-Za-z0-9_-]/g, "")
-    if (name === "") return
-    artFetch.running = false
-    artFetch.target = cacheDir + "/" + name + ".jpg"
-    artFetch.command = ["sh", "-c",
-      'mkdir -p "$1" && find "$1" -name "*.jpg" -mtime +7 -delete; [ -s "$2" ] || curl -sfL --max-time 10 -o "$2" "$3"',
-      "sh", cacheDir, artFetch.target, artUrl]
-    artFetch.running = true
-  }
+  property var artFetch: null
 
-  Process {
-    id: artFetch
-    property string target: ""
-    onExited: function(code) { if (code === 0) svc.artFile = target }
+  function fetchArt() {
+    cancelFetch(artFetch)
+    artFetch = null
+    if (artUrl === "" || (!remoteCovers && artUrl.indexOf("file://") !== 0)) { artFile = ""; return }
+    artFetch = fetch(["cover", artUrl, cacheDir], function(path) {
+      artFetch = null
+      artFile = path
+    })
   }
 
   function sampleColors() {
@@ -393,6 +420,7 @@ Item {
   }
 
   onArtUrlChanged: fetchArt()
+  onRemoteCoversChanged: fetchArt()
   onDarkThemeChanged: sampleColors()
 
   // ---------------------------------------------------------------- lyrics
@@ -423,9 +451,7 @@ Item {
     lyricsOffset = Model.clamp(Math.round((lyricsOffset + delta) * 10) / 10, -10, 10)
   }
 
-  // Only the newest request may report back; anything older is stale.
-  property int lyricsReq: 0
-  property var lyricsXhr: null
+  property var lyricsFetch: null
 
   function loadLyrics() {
     if (!lyricsWanted || !running || title === "") return
@@ -496,30 +522,21 @@ Item {
   }
 
   function cancelLyricsFetch() {
-    lyricsReq++
     lyricsTimeout.stop()
-    var xhr = lyricsXhr
-    lyricsXhr = null
-    if (xhr) xhr.abort()
+    cancelFetch(lyricsFetch)
+    lyricsFetch = null
   }
 
   function fetchJson(url, done) {
-    var req = ++lyricsReq
-    var xhr = new XMLHttpRequest()
-    xhr.onreadystatechange = function() {
-      if (xhr.readyState !== XMLHttpRequest.DONE || req !== svc.lyricsReq) return
-      lyricsTimeout.stop()
-      svc.lyricsXhr = null
-      var data = null
-      if (xhr.status === 200) {
-        try { data = JSON.parse(xhr.responseText) } catch (e) {}
-      }
-      done(xhr.status, data)
-    }
-    lyricsXhr = xhr
-    xhr.open("GET", url)
-    xhr.send()
     lyricsTimeout.restart()
+    lyricsFetch = fetch(["lyrics", url], function(out) {
+      lyricsTimeout.stop()
+      lyricsFetch = null
+      var cut = out.indexOf("\n")   // "<status>\n<body>", or "" if it failed
+      var data = null
+      try { data = JSON.parse(out.substring(cut + 1)) } catch (e) {}
+      done(cut > 0 ? Number(out.substring(0, cut)) : 0, data)
+    })
   }
 
   function finishLyrics(key, res, status) {

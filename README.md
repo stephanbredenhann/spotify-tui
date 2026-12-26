@@ -19,6 +19,12 @@ omarchy plugin disable io.github.iammhador.spotify-pulse   # if you have Spotify
 omarchy plugin add https://github.com/stephanbredenhann/spotify-tui.git --enable
 ```
 
+Album covers are off until you allow downloads from Spotify's image servers:
+
+```bash
+omarchy bar set stephan.spotify-tui remoteCovers true
+```
+
 Update with `omarchy plugin update stephan.spotify-tui`.
 
 Run one of the two at a time: they share play history (`~/.local/state/spotify-pulse`) and your own lyrics (`~/.local/share/spotify-pulse/lyrics`), so you can switch back without losing anything.
@@ -57,6 +63,7 @@ Set with `omarchy bar set stephan.spotify-tui <key> <value>`.
 
 | Key | Default | |
 | --- | --- | --- |
+| `remoteCovers` | `false` | Download album covers from Spotify's image servers |
 | `coverColors` | `theme` | `album` keeps the cover's own colors, pixelated |
 | `maxWidth` `showArtist` `marquee` | `260` `true` `true` | The bar's text. Long titles scroll twice per song, and again when you hover |
 | `pillProgress` | `true` | Progress line in the bar |
@@ -71,12 +78,12 @@ It's built to idle. Titles scroll a character at a time instead of redrawing on 
 
 ## Privacy
 
-Lyrics are looked up on [lrclib.net](https://lrclib.net) (title, artist, album, length), only while lyrics are shown. Covers are downloaded from Spotify and cached in `~/.cache/spotify-tui`. The liked state is read from Spotify's local cache, read-only. Everything else stays on your machine.
+Lyrics are looked up on [lrclib.net](https://lrclib.net) (title, artist, album, length), only while lyrics are shown. Covers are only downloaded if you turn on `remoteCovers`, from Spotify's image servers (`scdn.co`, `spotifycdn.com`), and cached in `~/.cache/spotify-tui` for a week. Both go over HTTPS without following redirects, with a size limit (2 MB for a cover, 512 KB for lyrics), and a cover must be a JPEG or PNG of at most 2048 pixels a side before it's shown. The liked state is read from Spotify's local cache, read-only. Everything else stays on your machine.
 
 ## Tests
 
 ```bash
-node tests/tui.test.js && node tests/model.test.js && python3 tests/liked.test.py
+node tests/tui.test.js && node tests/model.test.js && python3 tests/liked.test.py && python3 tests/fetch.test.py
 ```
 
 ## License
