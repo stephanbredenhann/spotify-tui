@@ -12,14 +12,25 @@ A fork of [Spotify Pulse](https://github.com/iammhador/omarchy-spotify-pulse) by
 
 ## Install
 
-Needs Omarchy 4, the Spotify desktop app and `python3`. Optional: `cava` for a real audio spectrum (`omarchy pkg add cava`); without it the bars are only an animation.
+Needs Omarchy 4, the Spotify desktop app, `python3` and `curl`. Optional: `cava` for a real audio spectrum (`omarchy pkg add cava`); without it the bars are only an animation.
 
 ```bash
 omarchy plugin disable io.github.iammhador.spotify-pulse   # if you have Spotify Pulse
-omarchy bar put stephan.spotify-tui --section center
+omarchy plugin add https://github.com/stephanbredenhann/spotify-tui.git --enable
 ```
 
+Update with `omarchy plugin update stephan.spotify-tui`.
+
 Run one of the two at a time: they share play history (`~/.local/state/spotify-pulse`) and your own lyrics (`~/.local/share/spotify-pulse/lyrics`), so you can switch back without losing anything.
+
+## Remove
+
+```bash
+omarchy plugin remove stephan.spotify-tui
+rm -rf ~/.cache/spotify-tui
+```
+
+Play history and your own lyrics stay in the two `spotify-pulse` folders above. Delete those too if you don't use Spotify Pulse.
 
 ## Keys
 
