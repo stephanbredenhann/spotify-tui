@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "stephan.spotify-tui",
   "name": "Spotify TUI",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "stephan",
   "license": "MIT",
   "description": "A terminal-style Spotify player for the bar, drawn entirely in your Omarchy theme's colors. A fork of Spotify Pulse by iammhador.",

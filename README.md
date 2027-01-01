@@ -12,7 +12,7 @@ A fork of [Spotify Pulse](https://github.com/iammhador/omarchy-spotify-pulse) by
 
 ## Install
 
-Needs Omarchy 4, the Spotify desktop app, `python3` and `curl`. Optional: `cava` for a real audio spectrum (`omarchy pkg add cava`); without it the bars are only an animation.
+Needs Omarchy 4, the Spotify desktop app, `python3` and `curl`. Optional: `cava`, from the Arch repositories, for a real audio spectrum; without it the bars are only an animation.
 
 ```bash
 omarchy plugin disable io.github.iammhador.spotify-pulse   # if you have Spotify Pulse
@@ -78,7 +78,7 @@ It's built to idle. Titles scroll a character at a time instead of redrawing on 
 
 ## Privacy
 
-Lyrics are looked up on [lrclib.net](https://lrclib.net) (title, artist, album, length), only while lyrics are shown. Covers are only downloaded if you turn on `remoteCovers`, from Spotify's image servers (`scdn.co`, `spotifycdn.com`), and cached in `~/.cache/spotify-tui` for a week. Both go over HTTPS without following redirects, with a size limit (2 MB for a cover, 512 KB for lyrics), and a cover must be a JPEG or PNG of at most 2048 pixels a side before it's shown. The liked state is read from Spotify's local cache, read-only. Everything else stays on your machine.
+Lyrics are looked up on [lrclib.net](https://lrclib.net) (title, artist, album, length), only while lyrics are shown. Covers are only downloaded if you turn on `remoteCovers`, from Spotify's image servers (`scdn.co`, `spotifycdn.com`), and cached in `~/.cache/spotify-tui` for a week. Both go over HTTPS without following redirects, with a size limit (2 MB for a cover, 512 KB for lyrics), and a cover must be a JPEG or PNG of at most 2048 pixels a side before it's shown, cached ones included. The cache and play history folders are readable only by you. The liked state is read from Spotify's local cache, read-only. Everything else stays on your machine.
 
 ## Tests
 

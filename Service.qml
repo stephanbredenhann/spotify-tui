@@ -350,8 +350,8 @@ Item {
   }
 
   // ---------------------------------------------------------------- downloads
-  // Everything from the network goes through fetch.py, which limits the hosts
-  // and the size before any of it reaches the shell.
+  // Everything from the network, and every file read, goes through fetch.py,
+  // which limits the hosts and the size before any of it reaches the shell.
 
   readonly property string fetchHelper:
     decodeURIComponent(String(Qt.resolvedUrl("fetch.py")).replace(/^file:\/\//, ""))
@@ -359,6 +359,10 @@ Item {
   // Calls done(output), "" on failure, unless it's canceled first.
   function fetch(args, done) {
     return fetcher.createObject(svc, { command: ["python3", "-I", "-S", fetchHelper].concat(args), done: done, running: true })
+  }
+  // Calls done(text), "" if there's no such file, null if it can't be read.
+  function readFile(paths, done) {
+    return fetch(["read"].concat(paths), function(out) { done(out.indexOf("ok\n") === 0 ? out.substring(3) : null) })
   }
   function cancelFetch(proc) {
     if (!proc) return
@@ -454,6 +458,13 @@ Item {
   property var lyricsFetch: null
 
   function loadLyrics() {
+    // Turned off, or another song: drop a lookup that's still under way, so
+    // nothing more is sent for it.
+    if (lyricsFetch && (!lyricsWanted || lyricsKey !== trackKey)) {
+      cancelLyricsFetch()
+      lyricsKey = ""
+      lyricsStatus = ""
+    }
     if (!lyricsWanted || !running || title === "") return
     if (lyricsKey === trackKey) return
     cancelLyricsFetch()
@@ -468,12 +479,22 @@ Item {
     }
     // Your own lyrics win: ~/.local/share/spotify-pulse/lyrics/Artist - Title.lrc
     // (or .txt for plain text), read locally, nothing sent anywhere.
-    var local = readLocalLyrics()
-    if (local !== null) { finishLyrics(key, local, 200); return }
-
     lyricLines = []
     lyricsSynced = true
     lyricsStatus = "loading"
+    var base = lyricsDir + "/" + Model.lyricsFileName(artist, title)
+    lyricsTimeout.restart()
+    lyricsFetch = readFile([base + ".lrc", base + ".txt"], function(text) {
+      lyricsTimeout.stop()
+      lyricsFetch = null
+      if (!text) { downloadLyrics(key); return }
+      finishLyrics(key, Model.parseLrc(text).length
+        ? { synced: text, plain: "", instrumental: false }
+        : { synced: "", plain: text, instrumental: false }, 200)
+    })
+  }
+
+  function downloadLyrics(key) {
     var dur = duration
     var getUrl = "https://lrclib.net/api/get?" + Model.encodeQuery({
       track_name: title, artist_name: artist, album_name: album,
@@ -499,27 +520,6 @@ Item {
   }
 
   readonly property string lyricsDir: (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/spotify-pulse/lyrics"
-  FileView {
-    id: localLyricsFile
-    printErrors: false
-    blockLoading: true   // text() waits for the file instead of returning ""
-  }
-
-  // { synced, plain } from a local .lrc / .txt file for this song, or null.
-  function readLocalLyrics() {
-    var base = lyricsDir + "/" + Model.lyricsFileName(artist, title)
-    var exts = [".lrc", ".txt"]
-    for (var i = 0; i < exts.length; i++) {
-      localLyricsFile.path = base + exts[i]
-      var text = localLyricsFile.text() || ""
-      if (String(text).trim() === "") continue
-      return Model.parseLrc(text).length
-        ? { synced: text, plain: "", instrumental: false }
-        : { synced: "", plain: text, instrumental: false }
-    }
-    localLyricsFile.path = ""
-    return null
-  }
 
   function cancelLyricsFetch() {
     lyricsTimeout.stop()
@@ -588,20 +588,26 @@ Item {
 
   Process {
     id: stateDirMaker
-    command: ["mkdir", "-p", svc.stateDir]
+    // Private to this user; folders left open by earlier versions are tightened.
+    command: ["install", "-d", "-m", "700", svc.stateDir, svc.cacheDir]
+    onExited: { svc.loadHistory(); svc.loadStats() }
   }
 
   FileView {
     id: historyFile
     path: svc.stateDir + "/history.json"
-    printErrors: false
-    // Load before anything can record, so a write never replaces the file
-    // with a list that hasn't been read yet.
-    blockLoading: true
-    onLoaded: { svc.history = Model.parseHistory(historyFile.text()); svc.historyReady = true }
-    onLoadFailed: svc.historyReady = true   // no file yet
+    preload: false   // only for writing
   }
+  // Nothing is recorded until the file is read (or known not to exist), so a
+  // write never replaces a list that hasn't been seen.
   property bool historyReady: false
+  function loadHistory() {
+    readFile([historyFile.path], function(text) {
+      if (text === null || historyReady) return
+      history = Model.parseHistory(text)
+      historyReady = true
+    })
+  }
 
   Timer {
     id: historyTimer
@@ -624,6 +630,7 @@ Item {
 
   function clearHistory() {
     history = []
+    historyReady = statsReady = true   // also the way out of an unreadable file
     historyFile.setText("[]")
     statsSeconds = 0
     statsSongs = 0
@@ -646,23 +653,24 @@ Item {
   FileView {
     id: statsFile
     path: svc.stateDir + "/stats.json"
-    printErrors: false
-    // Read today's totals before anything is banked: banking first used to
-    // see no date, take it for a new day and save zeros over the file.
-    blockLoading: true
-    onLoadFailed: { svc.statsReady = true; svc.rollDay() }   // no file yet
-    onLoaded: {
-      try {
-        var d = JSON.parse(statsFile.text())
-        svc.statsDay = String(d.day || "")
-        svc.statsSeconds = Math.max(0, Number(d.seconds) || 0)
-        svc.statsSongs = Math.max(0, Math.round(Number(d.songs) || 0))
-      } catch (e) {}
-      svc.statsReady = true
-      svc.rollDay()
-    }
+    preload: false   // only for writing
   }
+  // Today's totals are read before anything is banked: banking first used to
+  // see no date, take it for a new day and save zeros over the file.
   property bool statsReady: false
+  function loadStats() {
+    readFile([statsFile.path], function(text) {
+      if (text === null || statsReady) return
+      try {
+        var d = JSON.parse(text)
+        statsDay = String(d.day || "")
+        statsSeconds = Math.max(0, Number(d.seconds) || 0)
+        statsSongs = Math.max(0, Math.round(Number(d.songs) || 0))
+      } catch (e) {}
+      statsReady = true
+      rollDay()
+    })
+  }
 
   // Bank the time played every minute too, so a shell restart or crash loses
   // at most a minute of today's total.
@@ -711,7 +719,7 @@ Item {
   property bool cavaFound: false
   property bool cavaBroken: false
   property var levels: []
-  readonly property int cavaRange: 1000
+  readonly property int cavaRange: 1000   // ascii_max_range in cava.conf
   // Cards showing the spectrum. cava only runs for them.
   property int levelViews: 0
   function levelsWanted(on) { levelViews = Math.max(0, levelViews + (on ? 1 : -1)) }
@@ -725,14 +733,7 @@ Item {
 
   Process {
     id: cava
-    command: ["sh", "-c",
-      'mkdir -p "$1" && cat > "$1/cava.conf" <<EOF\n'
-      + '[general]\nframerate = 20\nbars = 24\nautosens = 1\n'
-      + '[output]\nmethod = raw\nraw_target = /dev/stdout\ndata_format = ascii\n'
-      + 'ascii_max_range = ' + svc.cavaRange + '\nbar_delimiter = 59\nframe_delimiter = 10\nchannels = mono\n'
-      + '[smoothing]\nnoise_reduction = 70\n'
-      + 'EOF\nexec cava -p "$1/cava.conf"',
-      "sh", svc.cacheDir]
+    command: ["cava", "-p", decodeURIComponent(String(Qt.resolvedUrl("cava.conf")).replace(/^file:\/\//, ""))]
     stdout: SplitParser {
       onRead: function(line) { svc.levels = Model.parseLevels(line, svc.cavaRange) }
     }

@@ -86,6 +86,48 @@ with tempfile.TemporaryDirectory() as tmp:
     assert path.endswith(".jpg") and os.listdir(cache) == [os.path.basename(path)]
     assert fetch.cover(url, cache) == path and open(log).read().count("\n") == calls
 
+    # a cached file is checked like a new one: bad ones are fetched again
+    for bad in (b"<html>", jpg(4000, 4000), jpg(9, 9) + bytes(fetch.COVER_BYTES)):
+        with open(path, "wb") as f:
+            f.write(bad)
+        assert fetch.cover(url, cache) == path and open(path, "rb").read() == jpg(640, 640)
+
+    # a link in the cache is never followed, even to a valid image
+    outside = os.path.join(tmp, "outside.jpg")
+    with open(outside, "wb") as f:
+        f.write(jpg(50, 50))
+    os.unlink(path)
+    os.symlink(outside, path)
+    assert fetch.cover(url, cache) == path and not os.path.islink(path)
+    assert open(outside, "rb").read() == jpg(50, 50)
+    os.unlink(path)
+    os.symlink(outside, path)
+    try:
+        fetch.read_file(path, fetch.COVER_BYTES, os.O_NOFOLLOW)
+        raise SystemExit("followed a link")
+    except OSError:
+        pass
+
+    # the cache is private, also when an earlier version left it open
+    fetch.cover(url, cache)
+    os.chmod(cache, 0o755)
+    os.chmod(path, 0o644)
+    old_umask = os.umask(0)
+    fetch.cover(url, cache)
+    assert os.stat(cache).st_mode & 0o777 == 0o700 and os.stat(path).st_mode & 0o777 == 0o600
+    os.unlink(path)
+    fetch.cover(url, cache)
+    assert os.stat(path).st_mode & 0o777 == 0o600
+    os.umask(old_umask)
+
+    # a cache that is itself a link is refused
+    os.symlink(tmp, os.path.join(tmp, "linked"))
+    try:
+        fetch.cover(url, os.path.join(tmp, "linked"))
+        raise SystemExit("used a linked cache")
+    except OSError:
+        pass
+
     # old covers are pruned
     os.utime(path, (1, 1))
     reply(b"")
@@ -102,5 +144,19 @@ with tempfile.TemporaryDirectory() as tmp:
         f.write(png(100, 100))
     assert fetch.cover("file://" + local.replace(" ", "%20"), cache).endswith(".png")
     assert fetch.cover("file:///dev/zero", cache) is None and fetch.cover("file:///etc/hostname", cache) is None
+
+    # read: the first file with text, missing and unreadable told apart
+    a, b, fifo = (os.path.join(tmp, n) for n in ("a.lrc", "b.txt", "fifo"))
+    assert fetch.read(a, b) == b"ok\n"
+    with open(b, "w") as f:
+        f.write("words")
+    assert fetch.read(a, b) == b"ok\nwords"
+    with open(a, "wb") as f:
+        f.write(b"x" * fetch.FILE_BYTES)
+    assert len(fetch.read(a, b)) == fetch.FILE_BYTES + 3
+    with open(a, "ab") as f:
+        f.write(b"x")
+    os.mkfifo(fifo)
+    assert fetch.read(a, b) is None and fetch.read(fifo) is None and fetch.read("/dev/zero") is None
 
 print("all fetch.py tests passed")

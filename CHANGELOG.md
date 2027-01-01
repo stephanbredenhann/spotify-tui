@@ -1,5 +1,13 @@
 # Changelog
 
+## Spotify TUI 1.0.1
+
+- **Covers:** cached covers get the same checks as new ones, and links in the cache are never followed.
+- **Privacy:** the cover cache and play history folders are readable only by you. Existing ones are tightened.
+- **Files:** play history, listening stats and your own lyrics are read with a size limit, outside the shell.
+- **Lyrics:** turning lyrics off, or changing song, cancels a lookup that's still under way.
+- `cava` uses a fixed config file from the plugin instead of writing one.
+
 ## Spotify TUI 1.0.0
 
 Forked from Spotify Pulse 1.1.1.

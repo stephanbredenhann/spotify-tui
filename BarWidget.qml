@@ -170,7 +170,7 @@ BarWidget {
   // to the clipboard and keep a copy in ~/Pictures/Spotify TUI.
   property bool sharing: false
   property int shareWaits: 0
-  readonly property string sharePath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/spotify-tui-share.png"
+  readonly property string sharePath: (Quickshell.env("XDG_RUNTIME_DIR") || Quickshell.env("HOME") + "/.cache") + "/spotify-tui-share.png"
 
   function shareCard() {
     if (!running || sharing || title === "") return

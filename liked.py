@@ -17,6 +17,7 @@ import struct
 import sys
 
 _snappy = None
+MAX_BYTES = 64 * 1024 * 1024   # for a log file or an unpacked block; real ones are a few MB
 
 
 def load_snappy():
@@ -54,6 +55,8 @@ def varint(buf, pos):
 def snappy_py(buf):
     pos = 0
     ulen, pos = varint(buf, pos)
+    if ulen > MAX_BYTES:
+        raise ValueError("block too large")
     out = bytearray()
     while pos < len(buf):
         tag = buf[pos]
@@ -96,7 +99,7 @@ def uncompress_block(raw):
     if len(raw) > 512 and load_snappy():
         ctypes, lib = _snappy
         n = ctypes.c_size_t(0)
-        if lib.snappy_uncompressed_length(raw, len(raw), ctypes.byref(n)) == 0:
+        if lib.snappy_uncompressed_length(raw, len(raw), ctypes.byref(n)) == 0 and n.value <= MAX_BYTES:
             out = ctypes.create_string_buffer(n.value)
             if lib.snappy_uncompress(raw, len(raw), out, ctypes.byref(n)) == 0:
                 return out.raw[:n.value]
@@ -167,7 +170,9 @@ def read_table_key(path, user_key):
 def read_log_key(path, user_key):
     """Return [(seq, value_or_None)] for user_key from one .log file."""
     with open(path, "rb") as f:
-        data = f.read()
+        data = f.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise ValueError("log too large")
     blk = 32768
     off = 0
     records = []

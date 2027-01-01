@@ -149,6 +149,22 @@ with tempfile.TemporaryDirectory() as home:
         liked.read_log_key = real_read
         restore_home(old)
 
+# An oversized log is unknown, and never read whole.
+with tempfile.TemporaryDirectory() as home:
+    old = with_home(home)
+    try:
+        db = os.path.join(home, ".cache", "spotify", "Users", "alice-user", "primary.ldb")
+        write_log(db, "000001.log", [batch(1, [(track_key(TRACK_A), b"1")])])
+        os.truncate(os.path.join(db, "000001.log"), liked.MAX_BYTES + 1)
+        assert liked.is_liked("spotify:track:" + TRACK_A) is None
+    finally:
+        restore_home(old)
+try:
+    liked.snappy_py(b"\xff\xff\xff\xff\x0f")
+    raise SystemExit("accepted a huge block")
+except ValueError:
+    pass
+
 # No cache at all: unknown, not a crash.
 with tempfile.TemporaryDirectory() as home:
     old = with_home(home)
